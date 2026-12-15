@@ -7,3 +7,5 @@
 4. Copy `.env.example` to `.env` and fill in the Project URL and anon key (Project Settings > API).
 5. `npm install` then `npm run dev`
 6. Register an account, then run the `update profiles set role = 'admin' ...` line at the bottom of schema.sql (with your email).
+
+tests
