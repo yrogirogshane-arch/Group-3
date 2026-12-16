@@ -7,7 +7,7 @@ const Ctx = createContext<AuthState>({ profile: null, loading: true, missing: fa
 export const useAuth = () => useContext(Ctx)
 
 // The Login page sets signingUp = true while registering, so a new account is not auto-logged-in.
-export const authGate = { signingUp: false }
+export const authGate = { signingUp: false, reload: (_uid?: string) => Promise.resolve() as Promise<void> }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -24,6 +24,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMissing(!data)
     setLoading(false)
   }
+
+  authGate.reload = load
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => load(data.session?.user.id))

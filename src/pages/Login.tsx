@@ -159,16 +159,23 @@ export default function Login() {
           setMsg({ text: 'Account created! You can log in now, but the admin must approve your account before you can borrow.', ok: true })
         }
       } else {
+        authGate.signingUp = true // hold the app on the login page until the role check is done
         const { data, error } = await supabase.auth.signInWithPassword({ email: f.email.trim(), password: f.password })
         if (error) { setMsg({ text: friendly(error.message), ok: false }); return }
-        const { data: p } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle()
+        const { data: p, error: pe } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle()
         const isAdmin = p?.role === 'admin' || p?.role === 'staff'
-        if (role === 'admin' && !isAdmin) {
+        if (pe || !p) {
+          await supabase.auth.signOut()
+          setMsg({ text: pe ? 'Could not load your profile: ' + pe.message : 'No profile found for this account. Please contact the admin.', ok: false })
+        } else if (role === 'admin' && !isAdmin) {
           await supabase.auth.signOut()
           setMsg({ text: 'This is not an admin account. Please use Log in as student.', ok: false })
         } else if (role === 'student' && isAdmin) {
           await supabase.auth.signOut()
           setMsg({ text: 'This is an admin account. Please use Log in as admin.', ok: false })
+        } else {
+          authGate.signingUp = false
+          await authGate.reload(data.user.id) // role is correct, now open the app
         }
       }
     } finally {
