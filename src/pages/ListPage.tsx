@@ -15,6 +15,13 @@ const TITLES: Record<string, string> = {
 }
 const EQ_KINDS = ['total', 'available', 'unavailable']
 const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (m < 60) return `${m} min ago`
+  if (m < 1440) return `${Math.round(m / 60)} hr ago`
+  const d = Math.round(m / 1440); return `${d} day${d === 1 ? '' : 's'} ago`
+}
+const initials = (n?: string | null) => (n ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') || '?'
 const box = 'bg-white/95 border border-stone-200 rounded-2xl shadow p-4'
 
 export default function ListPage() {
@@ -26,6 +33,7 @@ export default function ListPage() {
   const [q, setQ] = useState('')
   const [sent, setSent] = useState<Set<number>>(new Set())
   const [msg, setMsg] = useState('')
+  const [bad, setBad] = useState(false) // true = show the message in red
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [, setTick] = useState(0)
   const isEq = EQ_KINDS.includes(kind)
@@ -67,11 +75,27 @@ export default function ListPage() {
   }
   const bar: Record<string, string> = { available: 'bg-emerald-500', borrowed: 'bg-amber-400', maintenance: 'bg-rose-500', missing: 'bg-rose-500' }
 
+  const decide = async (r: Rq, status: 'approved' | 'rejected') => {
+    const { error } = await supabase.from('borrow_requests').update({ status }).eq('id', r.id)
+    setBad(!!error || status === 'rejected')
+    setMsg(error ? error.message : status === 'approved' ? 'Request approved.' : 'Request rejected.')
+    load()
+  }
+  const approveAll = async () => {
+    const ids = rqRows.filter(r => r.equipment).map(r => r.id)
+    if (!ids.length) return
+    const { error } = await supabase.from('borrow_requests').update({ status: 'approved' }).in('id', ids)
+    setBad(!!error)
+    setMsg(error ? error.message : `${ids.length} requests approved.`)
+    load()
+  }
+
   const remind = async (r: Rq) => {
     const { error } = await supabase.from('notifications').insert({
       user_id: r.borrower_id, title: 'Overdue item', link: '/requests',
       body: `${r.equipment?.name ?? 'Your item'} was due ${fmtDue(r.due_at, r.due_date)}. Please return it to the admin now.`,
     })
+    setBad(!!error)
     if (error) setMsg(error.message); else { setMsg('Reminder sent.'); setSent(new Set(sent).add(r.id)) }
   }
 
@@ -85,11 +109,13 @@ export default function ListPage() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <input className="flex-1 min-w-[10rem] border border-stone-300 rounded-xl px-3 py-2.5 bg-white" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} />
+        {kind === 'pending' && staff && rqRows.some(r => r.equipment) && (
+          <button onClick={approveAll} className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-4 py-2.5 text-sm font-semibold">✓ Approve all</button>)}
         <span className="text-sm text-stone-600">{isEq && staff ? `${count} items · ${eqRows.length} units` : `${count} shown`}</span>
       </div>
-      {msg && <p className="text-sm bg-teal-50 border border-teal-200 rounded-xl p-3">{msg}</p>}
+      {msg && <p className={`text-sm rounded-xl p-3 border font-medium ${bad ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-emerald-50 border-emerald-300 text-emerald-800'}`}>{bad ? '✕ ' : '✓ '}{msg}</p>}
 
-      <ul className="grid gap-3 md:grid-cols-2">
+      <ul className={`grid gap-3 ${kind === 'pending' && staff ? '' : 'md:grid-cols-2'}`}>
         {isEq && staff && stock.map(g => {
           const total = g.units.length
           const cnt = (st: string) => g.units.filter(u => u.status === st).length
@@ -137,9 +163,25 @@ export default function ListPage() {
             <div className="mr-auto"><p className="font-semibold text-teal-900">{g.name}</p><p className="text-xs text-stone-500">{g.cat} · {g.n} available</p></div>
             <Link to="/equipment" className="bg-teal-700 text-white rounded-lg px-4 py-2 text-sm font-semibold">Request</Link>
           </li>))}
-        {!isEq && rqRows.map(r => (
+        {!isEq && kind === 'pending' && staff && rqRows.map(r => (
+          <li key={r.id} className={`${box} flex flex-wrap items-center gap-3`}>
+            <div className="w-11 h-11 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center shrink-0">{initials(r.profiles?.full_name)}</div>
+            <div className="mr-auto min-w-0">
+              <p className="font-semibold text-teal-900">
+                {r.equipment ? r.equipment.name : 'Item no longer in inventory'}
+                {r.equipment && <span className="ml-2 font-mono text-xs bg-stone-100 text-stone-600 rounded px-1.5 py-0.5">{r.equipment.code}</span>}
+              </p>
+              <p className="text-sm text-stone-600 truncate">{r.profiles?.full_name} · {r.profiles?.student_id}{r.profiles?.program ? ` · ${r.profiles.program}` : ''}</p>
+              <p className="text-xs text-stone-500">Requested {ago(r.date_requested)}</p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button onClick={() => decide(r, 'rejected')} className="bg-rose-600 hover:bg-rose-700 text-white rounded-lg px-4 py-2 text-sm font-semibold">✕ Reject</button>
+              <button disabled={!r.equipment} onClick={() => decide(r, 'approved')} className="bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-semibold">✓ Approve</button>
+            </div>
+          </li>))}
+        {!isEq && !(kind === 'pending' && staff) && rqRows.map(r => (
           <li key={r.id} className={`${box} space-y-1 ${kind === 'overdue' ? '!bg-red-50 !border-red-200' : ''}`}>
-            <p className="font-semibold text-teal-900">{r.equipment?.name}{staff && ` (${r.equipment?.code})`}</p>
+            <p className="font-semibold text-teal-900">{r.equipment ? `${r.equipment.name}${staff ? ` (${r.equipment.code})` : ''}` : 'Item no longer in inventory'}</p>
             {staff && <p className="text-sm text-stone-600">{r.profiles?.full_name} ({r.profiles?.student_id})</p>}
             <p className="text-sm text-stone-600">{kind === 'pending' ? `Requested ${when(r.date_requested)}` : `Due ${fmtDue(r.due_at, r.due_date)}`}</p>
             {staff && kind === 'overdue' && (
