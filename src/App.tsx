@@ -8,6 +8,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import AdminDashboard from './pages/AdminDashboard'
 import AdminEquipment from './pages/AdminEquipment'
+import AdminList from './pages/AdminList'
 import EquipmentPage from './pages/Equipment'
 import Requests from './pages/Requests'
 import ListPage from './pages/ListPage'
@@ -24,7 +25,7 @@ function Badge({ n }: { n: number }) {
 
 function Shell() {
   const { profile } = useAuth()
-  const { notes, unread, unreadFor, pendingStudents, markRead } = useNotify()
+  const { notes, unread, unreadFor, markRead } = useNotify()
   const { cart } = useCart()
   const { pathname } = useLocation()
   const go = useNavigate()
@@ -35,8 +36,7 @@ function Shell() {
 
   const bottom = staff
     ? [{ to: '/requests', icon: '📋', label: 'Requests & returns', n: unreadFor('/requests') },
-       { to: '/approvals', icon: '✅', label: 'Student approvals', n: pendingStudents },
-       { to: '/equipment', icon: '🧰', label: 'Equipment', n: 0 }]
+       { to: '/equipment', icon: '🖥️', label: 'Monitoring', n: 0 }]
     : [{ to: '/equipment', icon: '🔍', label: 'Browse equipment', n: 0 },
        { to: '/cart', icon: '🛒', label: 'Cart', n: cart.length },
        { to: '/requests', icon: '📋', label: 'My requests', n: unreadFor('/requests') }]
@@ -53,11 +53,12 @@ function Shell() {
         <NavLink to="/" end className={pill}>🏠 Home</NavLink>
         <div className="ml-auto text-sm text-white flex items-center gap-2 sm:gap-3">
           <div className="relative">
-            <button onClick={() => setBell(!bell)} aria-label="Notifications" className="relative bg-white/20 hover:bg-white/30 rounded-full w-9 h-9">
+            <button onClick={() => setBell(!bell)} aria-label="Notifications" className={`relative bg-white/20 hover:bg-white/30 rounded-full w-9 h-9 ${unread > 0 ? 'animate-pulse' : ''}`}>
               🔔<Badge n={unread} />
             </button>
-            {bell && (
-              <div className="absolute right-0 mt-2 w-80 max-w-[85vw] bg-white text-stone-900 rounded-xl shadow-2xl overflow-hidden">
+            {bell && (<>
+              <div className="fixed inset-0 z-30" onClick={() => setBell(false)} />
+              <div className="absolute right-0 mt-2 w-80 max-w-[85vw] bg-white text-stone-900 rounded-xl shadow-2xl overflow-hidden z-40">
                 <div className="flex items-center px-3 py-2 border-b">
                   <b className="mr-auto text-teal-900">Notifications</b>
                   {unread > 0 && <button className="text-xs underline text-teal-800" onClick={() => markRead()}>Mark all read</button>}
@@ -67,7 +68,7 @@ function Shell() {
                     <li key={n.id}>
                       <button
                         className={`w-full text-left px-3 py-2 hover:bg-amber-50 ${n.read ? '' : 'bg-amber-50/70'}`}
-                        onClick={() => { if (n.link) { markRead(n.link); go(n.link) } }}>
+                        onClick={() => { markRead(n.link ?? undefined); if (n.link) go(n.link); setBell(false) }}>
                         <p className="font-semibold">{n.read ? '' : '● '}{n.title}</p>
                         {n.body && <p className="text-xs text-stone-600">{n.body}</p>}
                         <p className="text-[11px] text-stone-400 mt-0.5">{when(n.created_at)}</p>
@@ -75,7 +76,8 @@ function Shell() {
                     </li>))}
                   {notes.length === 0 && <li className="px-3 py-4 text-stone-500">No notifications yet.</li>}
                 </ul>
-              </div>)}
+              </div>
+            </>)}
           </div>
           <span className="hidden sm:inline">{profile?.full_name} <span className="bg-white/25 rounded-full px-2 py-0.5 text-xs">{profile?.role}</span></span>
           <button className="bg-rose-500 hover:bg-rose-600 rounded-full px-3 py-1.5 text-sm" onClick={() => supabase.auth.signOut()}>Log out</button>
@@ -85,7 +87,7 @@ function Shell() {
       <main className="relative z-10 max-w-5xl mx-auto p-3 sm:p-4 pb-32">
         <Routes>
           <Route path="/" element={staff ? <AdminDashboard /> : <Dashboard />} />
-          <Route path="/list/:kind" element={<ListPage />} />
+          <Route path="/list/:kind" element={staff ? <AdminList /> : <ListPage />} />
           <Route path="/equipment" element={staff ? <AdminEquipment /> : <EquipmentPage />} />
           <Route path="/requests" element={<Requests />} />
           <Route path="/cart" element={staff ? <Navigate to="/" /> : <Cart />} />

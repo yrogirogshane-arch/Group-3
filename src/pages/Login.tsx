@@ -9,6 +9,20 @@ type Role = 'student' | 'admin'
 const chips = ['💻 Computers', '🔌 Electronics', '🔬 Lab tools', '📽️ Projectors']
 const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' }
 
+// Dropdown choices: edit these to match your school
+const programs = [
+  'BS Information Technology',
+  'BS Mechatronics',
+  'BS Computer Engineering',
+  'BS Electrical Engineering',
+  'BIT - Computer Technology',
+  'BIT - Drafting Technology',
+  'BIT - Electrical Technology',
+  'BIT - Electronics Technology',
+]
+const yearSections = [1, 2, 3, 4].flatMap(y => ['A', 'B', 'C', 'D'].map(s => `${y}-${s}`))
+const shifts = ['Day', 'Night']
+
 const theme = {
   student: {
     title: 'text-teal-900',
@@ -44,8 +58,28 @@ const friendly = (m: string) => {
 
 const emptyForm = {
   email: '', password: '', full_name: '', contact: '',
-  student_id: '', program: '', year_section: '',
+  student_id: '', program: '', year_section: '', shift: '',
   employee_id: '', department: '', access_code: '',
+}
+
+function PasswordStrength({ value }: { value: string }) {
+  if (!value) return <p className="text-xs text-stone-500">Use 8 or more characters with uppercase, lowercase, numbers and symbols.</p>
+  const points = [value.length >= 8, /[a-z]/.test(value) && /[A-Z]/.test(value), /\d/.test(value), /[^A-Za-z0-9]/.test(value)].filter(Boolean).length
+  const level = value.length < 8 || points <= 2 ? 1 : points === 3 ? 2 : 3
+  const { label, bar, text } = [
+    { label: 'Weak', bar: 'bg-red-500', text: 'text-red-600' },
+    { label: 'Medium', bar: 'bg-amber-500', text: 'text-amber-700' },
+    { label: 'Strong', bar: 'bg-emerald-600', text: 'text-emerald-700' },
+  ][level - 1]
+  return (
+    <div aria-live="polite">
+      <div className="grid grid-cols-3 gap-1">
+        {[1, 2, 3].map(n => <span key={n} className={`h-1.5 rounded-full ${n <= level ? bar : 'bg-stone-200'}`} />)}
+      </div>
+      <p className={`text-xs mt-1 ${text}`}>Password strength: <b>{label}</b></p>
+      {level < 3 && <p className="text-xs text-stone-500">Use 8 or more characters with uppercase, lowercase, numbers and symbols.</p>}
+    </div>
+  )
 }
 
 function AccessCodeInput({ className, value, onChange }: { className: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
@@ -83,7 +117,7 @@ export default function Login() {
   const inp = (bad?: string) =>
     `w-full border rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 ${bad ? 'border-red-500' : 'border-stone-300'} ${t.ring}`
 
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setF({ ...f, [k]: e.target.value })
     if (errors[k]) setErrors({ ...errors, [k]: '' })
   }
@@ -103,11 +137,12 @@ export default function Login() {
       if (!f.contact.trim()) e.contact = 'Please enter your contact number.'
       if (role === 'student') {
         if (!f.student_id.trim()) e.student_id = 'Please enter your student ID.'
-        if (!f.program.trim()) e.program = 'Please enter your program.'
-        if (!f.year_section.trim()) e.year_section = 'Please enter your year and section.'
+        if (!f.program) e.program = 'Please select your program.'
+        if (!f.year_section) e.year_section = 'Please select your year and section.'
+        if (!f.shift) e.shift = 'Please select day or night.'
       } else {
         if (!f.employee_id.trim()) e.employee_id = 'Please enter your employee ID.'
-        if (!f.department.trim()) e.department = 'Please enter your department or office.'
+        if (!f.department) e.department = 'Please select your department or office.'
         if (!f.access_code.trim()) e.access_code = 'Please enter the admin access code.'
       }
     }
@@ -132,7 +167,7 @@ export default function Login() {
           }
         }
         const meta = role === 'student'
-          ? { full_name: f.full_name, student_id: f.student_id, program: f.program, year_section: f.year_section, contact: f.contact }
+          ? { full_name: f.full_name, student_id: f.student_id, program: f.program, year_section: `${f.year_section} (${f.shift})`, contact: f.contact }
           : { full_name: f.full_name, student_id: f.employee_id, program: f.department, year_section: '', contact: f.contact }
 
         authGate.signingUp = true
@@ -178,6 +213,16 @@ export default function Login() {
   }
 
   const Err = ({ k }: { k: string }) => errors[k] ? <p className="text-xs text-red-600 -mt-1">{errors[k]}</p> : null
+
+  const dropdown = (k: 'program' | 'year_section' | 'shift' | 'department', label: string, options: string[]) => (
+    <>
+      <select className={`${inp(errors[k])} bg-white ${f[k] ? '' : 'text-stone-500'}`} aria-label={label} value={f[k]} onChange={set(k)}>
+        <option value="" disabled>{label}</option>
+        {options.map(o => <option key={o} value={o} className="text-stone-900">{o}</option>)}
+      </select>
+      <Err k={k} />
+    </>
+  )
 
   const submitLabel = busy
     ? 'Please wait…'
@@ -226,8 +271,9 @@ export default function Login() {
           {register && role === 'student' && <>
             <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
             <input className={inp(errors.student_id)} placeholder="Student ID" value={f.student_id} onChange={set('student_id')} /><Err k="student_id" />
-            <input className={inp(errors.program)} placeholder="Program" value={f.program} onChange={set('program')} /><Err k="program" />
-            <input className={inp(errors.year_section)} placeholder="Year and section" value={f.year_section} onChange={set('year_section')} /><Err k="year_section" />
+            {dropdown('program', 'Program', programs)}
+            {dropdown('year_section', 'Year and section', yearSections)}
+            {dropdown('shift', 'Day or night section', shifts)}
             <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
           </>}
 
@@ -237,12 +283,13 @@ export default function Login() {
             </p>
             <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
             <input className={inp(errors.employee_id)} placeholder="Employee ID" value={f.employee_id} onChange={set('employee_id')} /><Err k="employee_id" />
-            <input className={inp(errors.department)} placeholder="Department / Office" value={f.department} onChange={set('department')} /><Err k="department" />
+            {dropdown('department', 'Department / Office', programs)}
             <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
           </>}
 
           <input className={inp(errors.email)} type="email" placeholder="Email" value={f.email} onChange={set('email')} /><Err k="email" />
           <PasswordInput className={inp(errors.password)} value={f.password} onChange={set('password')} /><Err k="password" />
+          {register && <PasswordStrength value={f.password} />}
 
           {register && role === 'admin' && <>
             <AccessCodeInput className={inp(errors.access_code)} value={f.access_code} onChange={set('access_code')} /><Err k="access_code" />
