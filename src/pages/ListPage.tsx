@@ -26,6 +26,7 @@ export default function ListPage() {
   const [q, setQ] = useState('')
   const [sent, setSent] = useState<Set<number>>(new Set())
   const [msg, setMsg] = useState('')
+  const [open, setOpen] = useState<Set<string>>(new Set())
   const [, setTick] = useState(0)
   const isEq = EQ_KINDS.includes(kind)
 
@@ -53,6 +54,19 @@ export default function ListPage() {
     g.n++; acc[e.name] = g; return acc
   }, {}))
 
+  const stock = Object.values(eqRows.reduce<Record<string, { name: string; cat: string; units: Eq[] }>>((acc, e) => {
+    const g = acc[e.name] ?? { name: e.name, cat: e.categories?.name ?? '—', units: [] }
+    g.units.push(e); acc[e.name] = g; return acc
+  }, {})).sort((a, b) => a.name.localeCompare(b.name))
+  const toggle = (name: string) => { const n = new Set(open); n.has(name) ? n.delete(name) : n.add(name); setOpen(n) }
+  const chip: Record<string, string> = {
+    available: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    borrowed: 'bg-amber-50 text-amber-800 border-amber-200',
+    maintenance: 'bg-rose-50 text-rose-800 border-rose-200',
+    missing: 'bg-rose-50 text-rose-800 border-rose-200',
+  }
+  const bar: Record<string, string> = { available: 'bg-emerald-500', borrowed: 'bg-amber-400', maintenance: 'bg-rose-500', missing: 'bg-rose-500' }
+
   const remind = async (r: Rq) => {
     const { error } = await supabase.from('notifications').insert({
       user_id: r.borrower_id, title: 'Overdue item', link: '/requests',
@@ -62,7 +76,7 @@ export default function ListPage() {
   }
 
   if (!TITLES[kind]) return <Navigate to="/" />
-  const count = isEq ? (staff ? eqRows.length : grouped.length) : rqRows.length
+  const count = isEq ? (staff ? stock.length : grouped.length) : rqRows.length
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white p-5 flex flex-wrap items-center justify-between gap-2 shadow">
@@ -71,16 +85,53 @@ export default function ListPage() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <input className="flex-1 min-w-[10rem] border border-stone-300 rounded-xl px-3 py-2.5 bg-white" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} />
-        <span className="text-sm text-stone-600">{count} shown</span>
+        <span className="text-sm text-stone-600">{isEq && staff ? `${count} items · ${eqRows.length} units` : `${count} shown`}</span>
       </div>
       {msg && <p className="text-sm bg-teal-50 border border-teal-200 rounded-xl p-3">{msg}</p>}
 
       <ul className="grid gap-3 md:grid-cols-2">
-        {isEq && staff && eqRows.slice(0, 300).map(e => (
-          <li key={e.id} className={box}>
-            <div className="flex items-start gap-2"><p className="font-semibold text-teal-900 mr-auto">{e.name}</p><span className="font-mono text-xs text-stone-500">{e.code}</span></div>
-            <p className="text-sm text-stone-600">{e.categories?.name ?? '—'} · {e.condition} · {e.status}</p>
-          </li>))}
+        {isEq && staff && stock.map(g => {
+          const total = g.units.length
+          const cnt = (st: string) => g.units.filter(u => u.status === st).length
+          const avail = cnt('available'), borrowed = cnt('borrowed'), bad = cnt('maintenance') + cnt('missing')
+          const low = avail === 0 || avail / total <= 0.25
+          const isOpen = open.has(g.name)
+          return (
+            <li key={g.name} className={`${box} !p-0 overflow-hidden ${isOpen ? 'md:col-span-2' : ''}`}>
+              <button type="button" onClick={() => toggle(g.name)} className="w-full text-left p-4 space-y-3 hover:bg-amber-50/50">
+                <div className="flex items-start gap-3">
+                  <div className="mr-auto min-w-0">
+                    <p className="font-bold text-teal-900 truncate">{g.name}</p>
+                    <span className="inline-block mt-1 text-[11px] bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-full px-2 py-0.5">{g.cat}</span>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className={`text-3xl font-extrabold leading-none ${low ? 'text-rose-600' : 'text-teal-800'}`}>{avail}<span className="text-base font-semibold text-stone-400">/{total}</span></p>
+                    <p className="text-[11px] text-stone-500 mt-1">{low ? (avail === 0 ? 'Out of stock' : 'Low stock') : 'in stock'}</p>
+                  </div>
+                </div>
+                <div className="flex h-2 rounded-full overflow-hidden bg-stone-200">
+                  {(['available', 'borrowed', 'maintenance'] as const).map(st => {
+                    const n = st === 'maintenance' ? bad : cnt(st)
+                    return n ? <div key={st} className={bar[st]} style={{ width: `${(n / total) * 100}%` }} /> : null
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
+                  <span><span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1" />{avail} available</span>
+                  {borrowed > 0 && <span><span className="inline-block w-2 h-2 rounded-full bg-amber-400 mr-1" />{borrowed} borrowed</span>}
+                  {bad > 0 && <span><span className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1" />{bad} maintenance/missing</span>}
+                  <span className="ml-auto text-teal-800 font-semibold">{isOpen ? 'Hide units ▲' : 'Show units ▼'}</span>
+                </div>
+              </button>
+              {isOpen && (
+                <div className="border-t border-stone-200 bg-stone-50/70 p-4 grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
+                  {g.units.map(u => (
+                    <div key={u.id} className={`rounded-lg border px-2.5 py-1.5 ${chip[u.status] ?? 'bg-stone-100 text-stone-700 border-stone-200'}`}>
+                      <p className="font-mono text-xs font-bold">{u.code}</p>
+                      <p className="text-[11px] capitalize">{u.status} · {u.condition}</p>
+                    </div>))}
+                </div>)}
+            </li>)
+        })}
         {isEq && !staff && grouped.map(g => (
           <li key={g.name} className={`${box} flex items-center gap-3`}>
             <div className="mr-auto"><p className="font-semibold text-teal-900">{g.name}</p><p className="text-xs text-stone-500">{g.cat} · {g.n} available</p></div>
