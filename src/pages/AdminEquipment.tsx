@@ -1,59 +1,75 @@
-import { Fragment, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useLive } from '../live'
-import { minutesLabel } from '../types'
+import { useAuth } from '../auth'
+import { fmtDue, isLate, minutesLabel } from '../types'
+import { ALL, PROGRAM_LIST, canon, groupsFor, inGroup, inScope, isReturnReq, labelOf, lateBy, sendItemNotice, sendOverdueNotice } from '../monitor'
 
-const PROGRAMS = ['BSIT', 'BIT Electrical', 'BIT Electronics', 'BIT CompTech', 'BIT Drafting', 'BSMX']
 const TIMES = [10, 30, 60, 120, 240, 480, 1440, 4320, 10080]
 type Item = { id: number; code: string; name: string; condition: string; status: string; programs?: string | null; categories?: { name: string } | null }
 type Cat = { id: number; name: string; borrow_minutes?: number }
-type Group = { name: string; cat: string; programs: string; units: Item[]; available: number }
+type Borrow = {
+  id: number; equipment_id: number; borrower_id: string; status: string; due_date: string; due_at: string | null; date_borrowed: string | null
+  equipment?: { name: string } | null
+  profiles?: { full_name: string; student_id?: string | null; program?: string | null; year_section?: string | null; contact?: string | null } | null
+}
 
-const forProgram = (it: Item, p: string) => { const t = it.programs ?? 'All programs'; return t.includes('All') || t.includes(p) }
 const sel = 'border border-stone-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400'
-const chipColor = (s: string) => s === 'available' ? 'bg-emerald-100 text-emerald-800' : s === 'borrowed' ? 'bg-indigo-100 text-indigo-800' : 'bg-rose-100 text-rose-800'
-const emptyForm = { prefix: '', qty: '1', name: '', category_id: '', condition: 'good', all: true, progs: [] as string[] }
+const when = (iso?: string | null) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'
+const emptyForm = { qty: '1', name: '', category_id: '', condition: 'good', programs: ALL }
+const prefix = 'EQ' // codes are made automatically and never shown
 
 export default function AdminEquipment() {
+  const { profile } = useAuth()
+  const myProg = profile?.program ?? ''
+
   const [items, setItems] = useState<Item[]>([])
   const [cats, setCats] = useState<Cat[]>([])
+  const [borrows, setBorrows] = useState<Borrow[]>([])
   const [err, setErr] = useState('')
-  const [q, setQ] = useState(''); const [cat, setCat] = useState('All'); const [prog, setProg] = useState('All')
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [showForm, setShowForm] = useState(false)
   const [nf, setNf] = useState(emptyForm)
   const [ne, setNe] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  const [tick, setTick] = useState(0)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
+  const [view, setView] = useState<'overdue' | 'unavailable' | null>(null)
+  const [sent, setSent] = useState<Set<number>>(new Set())
+
   const load = async () => {
-    const [eq, ct] = await Promise.all([
+    const [eq, ct, br] = await Promise.all([
       supabase.from('equipment').select('*, categories(name)').order('code').range(0, 1999),
       supabase.from('categories').select('*').order('name'),
+      supabase.from('borrow_requests')
+        .select('id,equipment_id,borrower_id,status,due_date,due_at,date_borrowed,equipment(name),profiles(full_name,student_id,program,year_section,contact)'),
     ])
     if (eq.error) setErr(eq.error.message); else { setErr(''); setItems((eq.data ?? []) as unknown as Item[]) }
     if (!ct.error) setCats((ct.data ?? []) as Cat[])
+    if (!br.error) setBorrows((br.data ?? []) as unknown as Borrow[])
   }
-  useLive(load, ['equipment'])
+  useLive(load, ['equipment', 'borrow_requests'], [], 5000)
+  useEffect(() => { const t = setInterval(() => setTick(n => n + 1), 20000); return () => clearInterval(t) }, [])
 
-  const categories = useMemo(() => ['All', ...Array.from(new Set(items.map(i => i.categories?.name ?? 'Uncategorized'))).sort()], [items])
-  const groups = useMemo(() => {
-    const m = new Map<string, Group>()
-    for (const it of items) {
-      const c = it.categories?.name ?? 'Uncategorized'
-      if (cat !== 'All' && c !== cat) continue
-      if (prog !== 'All' && !forProgram(it, prog)) continue
-      if (q && !`${it.name} ${it.code}`.toLowerCase().includes(q.toLowerCase())) continue
-      const g = m.get(it.name) ?? { name: it.name, cat: c, programs: it.programs ?? 'All programs', units: [], available: 0 }
-      g.units.push(it); if (it.status === 'available') g.available++
-      m.set(it.name, g)
+  const mine = useMemo(() => items.filter(i => inScope(i.programs, myProg)), [items, myProg])
+  const outNow = useMemo(() => borrows.filter(b => b.status === 'borrowed' || isReturnReq(b.status)), [borrows])
+  const lateB = (b: Borrow) => isLate(b.status, b.due_at, b.due_date)
+  const groups = useMemo(() => groupsFor(myProg, items.map(i => i.programs)), [items, myProg])
+
+  const summary = useMemo(() => {
+    const ids = new Set(mine.map(i => i.id))
+    return {
+      available: mine.filter(i => i.status === 'available').length,
+      borrowed: mine.filter(i => i.status === 'borrowed').length,
+      overdue: outNow.filter(b => ids.has(b.equipment_id) && lateB(b)).length,
+      unavailable: mine.filter(i => i.status === 'maintenance' || i.status === 'missing').length,
     }
-    return [...m.values()].sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name))
-  }, [items, q, cat, prog])
-  const toggle = (name: string) => { const s = new Set(open); s.has(name) ? s.delete(name) : s.add(name); setOpen(s) }
+  }, [mine, outNow, tick])
 
-  const prefix = nf.prefix.trim().toUpperCase()
+  const toggle = (k: string) => { const s = new Set(open); s.has(k) ? s.delete(k) : s.add(k); setOpen(s) }
+
   const nextNum = () => items.reduce((mx, i) => {
     if (!i.code.startsWith(prefix + '-')) return mx
     const n = parseInt(i.code.slice(prefix.length + 1), 10)
@@ -61,28 +77,25 @@ export default function AdminEquipment() {
   }, 0)
   const codeAt = (n: number) => `${prefix}-${String(n).padStart(3, '0')}`
   const qty = Number(nf.qty)
-  const preview = /^[A-Z]{2,5}$/.test(prefix) && Number.isInteger(qty) && qty >= 1 && qty <= 100
-    ? (qty === 1 ? codeAt(nextNum() + 1) : `${codeAt(nextNum() + 1)} to ${codeAt(nextNum() + qty)}`) : ''
+  const allowedPrograms = myProg ? [ALL, canon(myProg)] : [ALL, ...PROGRAM_LIST.map(p => p.key)]
 
   const addItems = async () => {
     const e: Record<string, string> = {}
-    if (!/^[A-Z]{2,5}$/.test(prefix)) e.prefix = 'Enter 2 to 5 letters for the code (example: HSW).'
     if (!nf.name.trim()) e.name = 'Please enter the item name.'
     if (!nf.category_id) e.category_id = 'Please choose a category.'
     if (!Number.isInteger(qty) || qty < 1 || qty > 100) e.qty = 'Quantity must be a number from 1 to 100.'
-    if (!nf.all && nf.progs.length === 0) e.progs = 'Choose at least one program, or tick All programs.'
     setNe(e); setNotice(null)
     if (Object.keys(e).length) return
     const start = nextNum() + 1
     const rows = Array.from({ length: qty }, (_, i) => ({
       code: codeAt(start + i), name: nf.name.trim(), category_id: Number(nf.category_id),
-      programs: nf.all ? 'All programs' : nf.progs.join(', '), condition: nf.condition,
+      programs: nf.programs, condition: nf.condition,
     }))
     setSaving(true)
     const { error } = await supabase.from('equipment').insert(rows)
     setSaving(false)
-    if (error) { setNotice({ ok: false, text: error.code === '23505' ? 'One of these codes already exists. Please try again.' : error.message }); return }
-    setNotice({ ok: true, text: `Added ${qty} × ${nf.name.trim()} (${rows[0].code}${qty > 1 ? ' to ' + rows[qty - 1].code : ''}).` })
+    if (error) { setNotice({ ok: false, text: error.code === '23505' ? 'Could not save. Please try again.' : error.message }); return }
+    setNotice({ ok: true, text: `Added ${qty} × ${nf.name.trim()}.` })
     setNf(emptyForm); setNe({}); await load()
   }
   const setMinutes = async (id: number, m: number) => {
@@ -90,21 +103,160 @@ export default function AdminEquipment() {
     setNotice(error ? { ok: false, text: error.message } : { ok: true, text: 'Borrow time saved.' }); load()
   }
   const remove = async (u: Item) => {
-    if (!confirm(`Delete ${u.code}?`)) return
+    if (!confirm(`Delete one ${u.name}?`)) return
     const { error } = await supabase.from('equipment').delete().eq('id', u.id)
-    setNotice(error ? { ok: false, text: 'Cannot delete: this item has borrowing records.' } : { ok: true, text: `${u.code} deleted.` }); load()
+    setNotice(error ? { ok: false, text: 'Cannot delete: this item has borrowing records.' } : { ok: true, text: `${u.name} deleted.` }); load()
   }
+  const sendNotice = async (b: Borrow) => {
+    const { error } = await sendOverdueNotice(b.borrower_id, b.equipment?.name ?? 'Your item', '')
+    if (error) { setNotice({ ok: false, text: 'Could not send: ' + error.message }); return }
+    setSent(s => new Set(s).add(b.id))
+    setNotice({ ok: true, text: `Notice sent to ${b.profiles?.full_name ?? 'the student'}.` })
+  }
+  const sendBroken = async (b: Borrow, i: Item) => {
+    const { error } = await sendItemNotice(b.borrower_id, i.name, i.status)
+    setNotice(error ? { ok: false, text: 'Could not send: ' + error.message } : { ok: true, text: `Notice sent to ${b.profiles?.full_name ?? 'the student'}.` })
+  }
+  const lastBorrow = (id: number) => borrows.filter(b => b.equipment_id === id && b.date_borrowed)
+    .sort((a, b) => b.date_borrowed!.localeCompare(a.date_borrowed!))[0]
   const fieldErr = (k: string) => ne[k] ? <p className="text-xs text-red-600 mt-1">{ne[k]}</p> : null
   const bad = (k: string) => ne[k] ? 'border-red-500' : ''
+  const tile = 'block w-full text-left min-h-[7.5rem] rounded-2xl p-4 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition'
+  const face = (label: string, n: number) => <>
+    <p className="text-4xl font-extrabold leading-none">{n}</p><p className="text-base font-semibold mt-2">{label} →</p></>
+  const pill = (to: string, label: string, n: number, cls: string) => (
+    <Link to={to} className={`${tile} ${cls}`}>{face(label, n)}</Link>)
+  const opener = (v: 'overdue' | 'unavailable', label: string, n: number, cls: string) => (
+    <button onClick={() => setView(view === v ? null : v)} className={`${tile} ${cls}`}>{face(label, n)}</button>)
+  const overdueList = outNow.filter(b => lateB(b) && mine.some(i => i.id === b.equipment_id))
+  const brokenList = mine.filter(i => i.status === 'maintenance' || i.status === 'missing')
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white p-5 flex flex-wrap items-center justify-between gap-2 shadow">
-        <h1 className="text-2xl font-extrabold">Equipment</h1>
-        <Link to="/" className="bg-white text-indigo-700 rounded-full px-4 py-1.5 text-sm font-medium">← Back to Home</Link>
+      <div className="rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white p-5 shadow">
+        <h1 className="text-2xl font-extrabold">Monitoring</h1>
+        <p className="text-sm text-white/90 flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" /> Live · {myProg || 'all programs'} + items for all students</p>
       </div>
       {err && <p className="bg-red-50 text-red-700 rounded-lg px-3 py-2 text-sm">Could not load equipment: {err}</p>}
       {notice && <p className={`text-sm rounded-lg px-3 py-2 ${notice.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{notice.text}</p>}
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {pill('/list/available', 'Available', summary.available, 'bg-emerald-100 text-emerald-900')}
+        {pill('/list/borrowed', 'Borrowed', summary.borrowed, 'bg-indigo-100 text-indigo-900')}
+        {opener('overdue', 'Overdue', summary.overdue, 'bg-rose-100 text-rose-900')}
+        {opener('unavailable', 'Maintenance / missing', summary.unavailable, 'bg-stone-200 text-stone-800')}
+      </div>
+
+      {view === 'overdue' && (
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {overdueList.map(b => (
+            <li key={b.id} className="bg-white/95 rounded-2xl shadow p-4 space-y-1">
+              <p className="font-bold text-teal-900">{b.equipment?.name}</p>
+              <p className="text-sm">👤 {b.profiles?.full_name ?? 'Unknown student'}</p>
+              <p className="text-xs text-rose-600 font-semibold">Late by {lateBy(b.due_at, b.due_date)}</p>
+              <button onClick={() => sendNotice(b)} className="bg-rose-600 hover:bg-rose-700 text-white rounded-lg px-4 py-2 text-sm font-semibold">{sent.has(b.id) ? '✓ Sent (send again)' : 'Send notice'}</button>
+            </li>))}
+          {overdueList.length === 0 && <li className="text-sm text-stone-500">No overdue items.</li>}
+        </ul>)}
+      {view === 'unavailable' && (
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {brokenList.map(i => (
+            <li key={i.id} className="bg-white/95 rounded-2xl shadow p-4 space-y-1">
+              <p className="font-bold text-teal-900">{i.name}</p>
+              <p className="text-sm text-rose-600 font-semibold">{i.status === 'missing' ? 'Missing item' : 'Under maintenance'}</p>
+              <p className="text-sm">Last borrowed by: {lastBorrow(i.id)?.profiles?.full_name ?? 'no record'}</p>
+              {lastBorrow(i.id) && <button onClick={() => sendBroken(lastBorrow(i.id), i)} className="bg-rose-600 hover:bg-rose-700 text-white rounded-lg px-4 py-2 text-sm font-semibold">{i.status === 'missing' ? 'Missing item' : 'Under maintenance'}</button>}
+            </li>))}
+          {brokenList.length === 0 && <li className="text-sm text-stone-500">No missing or maintenance items.</li>}
+        </ul>)}
+
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => { setShowForm(!showForm); setNotice(null) }} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg px-4 py-2">{showForm ? 'Close' : '+ Add item'}</button>
+      </div>
+
+      {showForm && (
+        <div className="border border-amber-200 bg-amber-50/60 rounded-xl p-4 space-y-3">
+          <p className="font-semibold text-teal-900">Add a new item</p>
+          <div className="grid md:grid-cols-3 gap-3">
+            <div><label className="text-xs text-stone-600">Item name</label>
+              <input className={`${sel} w-full ${bad('name')}`} placeholder="e.g. Hacksaw" value={nf.name} onChange={e => setNf({ ...nf, name: e.target.value })} />{fieldErr('name')}</div>
+            <div><label className="text-xs text-stone-600">How many units</label>
+              <input className={`${sel} w-full ${bad('qty')}`} type="number" min={1} max={100} value={nf.qty} onChange={e => setNf({ ...nf, qty: e.target.value })} />{fieldErr('qty')}</div>
+            <div><label className="text-xs text-stone-600">Category</label>
+              <select className={`${sel} w-full ${bad('category_id')}`} value={nf.category_id} onChange={e => setNf({ ...nf, category_id: e.target.value })}>
+                <option value="">Choose…</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>{fieldErr('category_id')}</div>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <div><label className="text-xs text-stone-600">Available to</label>
+              <select className={`${sel} w-full`} value={nf.programs} onChange={e => setNf({ ...nf, programs: e.target.value })}>
+                {allowedPrograms.map(p => <option key={p} value={p}>{p === ALL ? 'All programs (every student)' : `${labelOf(p)} only`}</option>)}
+              </select></div>
+            <div><label className="text-xs text-stone-600">Condition</label>
+              <select className={`${sel} w-full`} value={nf.condition} onChange={e => setNf({ ...nf, condition: e.target.value })}>
+                {['good', 'fair', 'damaged'].map(c => <option key={c}>{c}</option>)}</select></div>
+          </div>
+          <button disabled={saving} onClick={addItems} className="bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-teal-900 font-bold rounded-lg px-5 py-2">{saving ? 'Saving…' : 'Save item'}</button>
+        </div>)}
+
+      <section className="space-y-3">
+        <h2 className="font-bold text-teal-900">Programs · tap one to see who borrowed its equipment</h2>
+        {groups.map(g => {
+          const gItems = mine.filter(i => inGroup(i.programs, g))
+          const ids = new Set(gItems.map(i => i.id))
+          const gOut = outNow.filter(b => ids.has(b.equipment_id))
+          const gLate = gOut.filter(lateB).length
+          const byName = new Map<string, Item[]>()
+          for (const i of gItems) if (i.status === 'available') byName.set(i.name, [...(byName.get(i.name) ?? []), i])
+          const freeCount = gItems.filter(i => i.status === 'available').length
+          const isOpen = open.has(g)
+          return (
+            <div key={g} className="bg-white/90 rounded-2xl shadow overflow-hidden">
+              <button onClick={() => toggle(g)} className="w-full flex flex-wrap items-center gap-2 p-4 text-left hover:bg-amber-50/60">
+                <span className={`inline-flex w-7 h-7 items-center justify-center rounded-full bg-teal-100 text-teal-800 text-[10px] transition-transform ${isOpen ? 'rotate-180' : ''}`}>▼</span>
+                <span className="font-bold text-teal-900 mr-auto">{labelOf(g)}</span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-700">{freeCount} available</span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-indigo-100 text-indigo-700">{gOut.length} borrowed</span>
+                {gLate > 0 && <span className="rounded-full px-2 py-0.5 text-xs font-bold bg-rose-600 text-white">{gLate} overdue</span>}
+              </button>
+              {isOpen && (
+                <div className="border-t p-4 space-y-4">
+                  <div>
+                    <p className="font-semibold text-teal-900 mb-2">Students who borrowed equipment</p>
+                    {gOut.length === 0 ? <p className="text-sm text-stone-500">No one is borrowing from this program right now.</p> : (
+                      <ul className="space-y-2">
+                        {gOut.map(b => (
+                          <li key={b.id} className={`rounded-xl border p-3 text-sm ${lateB(b) ? 'border-rose-300 bg-rose-50/60' : 'border-stone-200 bg-white'}`}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-teal-900">{b.equipment?.name}</span>
+                              {lateB(b) && <span className="ml-auto rounded-full bg-rose-600 text-white text-xs font-bold px-2 py-0.5">OVERDUE · late by {lateBy(b.due_at, b.due_date)}</span>}
+                            </div>
+                            <p className="mt-1 text-stone-800">👤 <b>{b.profiles?.full_name ?? 'Unknown student'}</b></p>
+                            <p className="text-xs text-stone-600">
+                              {b.profiles?.student_id ? `ID ${b.profiles.student_id}` : 'No ID'}
+                              {b.profiles?.program ? ` · ${b.profiles.program}` : ''}
+                              {b.profiles?.year_section ? ` · ${b.profiles.year_section}` : ''}
+                              {b.profiles?.contact ? ` · 📞 ${b.profiles.contact}` : ''}
+                            </p>
+                            <p className="text-xs text-stone-600 mt-1">Borrowed: <b>{when(b.date_borrowed)}</b> · Due: <b>{(b.due_at || b.due_date) ? fmtDue(b.due_at, b.due_date) : '—'}</b>{isReturnReq(b.status) ? ' · return requested' : ''}</p>
+                          </li>))}
+                      </ul>)}
+                  </div>
+                  <div>
+                    <p className="font-semibold text-teal-900 mb-2">Available equipment in this program</p>
+                    <ul className="space-y-2">
+                      {[...byName.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, units]) => (
+                        <li key={name} className="text-sm flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{name}</span>
+                          <span className="text-xs text-emerald-700">{units.length} available · {units[0].categories?.name ?? ''}</span>
+                          <button className="text-xs text-rose-600 underline" onClick={() => remove(units[units.length - 1])}>Delete one</button>
+                        </li>))}
+                      {byName.size === 0 && <li className="text-sm text-stone-500">No available equipment in this program.</li>}
+                    </ul>
+                  </div>
+                </div>)}
+            </div>)
+        })}
+      </section>
 
       <details className="bg-white/90 rounded-2xl shadow p-4">
         <summary className="font-bold text-teal-900 cursor-pointer">Borrow time per category</summary>
@@ -122,81 +274,5 @@ export default function AdminEquipment() {
           })}
         </div>
       </details>
-
-      <section className="bg-white/90 rounded-2xl shadow p-4">
-        <div className="flex flex-wrap gap-2">
-          {PROGRAMS.map(p => (
-            <button key={p} onClick={() => setProg(prog === p ? 'All' : p)}
-              className={`rounded-full border px-3 py-1.5 text-sm ${prog === p ? 'border-amber-400 bg-amber-50 font-semibold' : 'border-stone-200 hover:border-amber-400'}`}>
-              {p} <span className="text-xs text-stone-500">({items.filter(i => forProgram(i, p)).length})</span>
-            </button>))}
-        </div>
-      </section>
-
-      <section className="bg-white/90 rounded-2xl shadow p-4">
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <h2 className="font-bold text-teal-900 mr-auto">Equipment catalog</h2>
-          <input className={sel} placeholder="Search item or code…" value={q} onChange={e => setQ(e.target.value)} />
-          <select className={sel} value={cat} onChange={e => setCat(e.target.value)}>{categories.map(c => <option key={c}>{c}</option>)}</select>
-          <button onClick={() => { setShowForm(!showForm); setNotice(null) }} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg px-4 py-2">{showForm ? 'Close' : '+ Add item'}</button>
-        </div>
-
-        {showForm && (
-          <div className="border border-amber-200 bg-amber-50/60 rounded-xl p-4 mb-4 space-y-3">
-            <p className="font-semibold text-teal-900">Add a new item</p>
-            <div className="grid md:grid-cols-4 gap-3">
-              <div><label className="text-xs text-stone-600">Item name</label>
-                <input className={`${sel} w-full ${bad('name')}`} placeholder="e.g. Hacksaw" value={nf.name} onChange={e => setNf({ ...nf, name: e.target.value })} />{fieldErr('name')}</div>
-              <div><label className="text-xs text-stone-600">Code letters</label>
-                <input className={`${sel} w-full uppercase ${bad('prefix')}`} placeholder="e.g. HSW" maxLength={5} value={nf.prefix} onChange={e => setNf({ ...nf, prefix: e.target.value })} />{fieldErr('prefix')}</div>
-              <div><label className="text-xs text-stone-600">How many units</label>
-                <input className={`${sel} w-full ${bad('qty')}`} type="number" min={1} max={100} value={nf.qty} onChange={e => setNf({ ...nf, qty: e.target.value })} />{fieldErr('qty')}</div>
-              <div><label className="text-xs text-stone-600">Category</label>
-                <select className={`${sel} w-full ${bad('category_id')}`} value={nf.category_id} onChange={e => setNf({ ...nf, category_id: e.target.value })}>
-                  <option value="">Choose…</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>{fieldErr('category_id')}</div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <label className="flex items-center gap-1"><input type="checkbox" checked={nf.all} onChange={e => setNf({ ...nf, all: e.target.checked })} /> All programs</label>
-              {!nf.all && PROGRAMS.map(p => (
-                <label key={p} className="flex items-center gap-1"><input type="checkbox" checked={nf.progs.includes(p)}
-                  onChange={e => setNf({ ...nf, progs: e.target.checked ? [...nf.progs, p] : nf.progs.filter(x => x !== p) })} /> {p}</label>))}
-              <select className={`${sel} ml-auto`} value={nf.condition} onChange={e => setNf({ ...nf, condition: e.target.value })}>
-                {['good', 'fair', 'damaged'].map(c => <option key={c}>{c}</option>)}</select>
-            </div>
-            {fieldErr('progs')}
-            <div className="flex items-center gap-3">
-              <button disabled={saving} onClick={addItems} className="bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-teal-900 font-bold rounded-lg px-5 py-2">{saving ? 'Saving…' : 'Save item'}</button>
-              {preview && <p className="text-sm text-stone-700">Codes to be created: <span className="font-mono font-semibold">{preview}</span></p>}
-            </div>
-          </div>)}
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-stone-500 border-b"><th className="py-2">Category</th><th>Item</th><th>For programs</th><th className="text-right">Available</th></tr></thead>
-            <tbody>
-              {groups.map(g => (
-                <Fragment key={g.name}>
-                  <tr className="border-b cursor-pointer hover:bg-amber-50/60" onClick={() => toggle(g.name)}>
-                    <td className="py-2 text-stone-600">{g.cat}</td>
-                    <td className="font-medium">{open.has(g.name) ? '▾' : '▸'} {g.name} <span className="text-xs font-mono text-stone-500">{g.units[0].code} – {g.units[g.units.length - 1].code}</span></td>
-                    <td className="text-stone-600">{g.programs}</td>
-                    <td className="text-right"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${g.available === 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{g.available} / {g.units.length}</span></td>
-                  </tr>
-                  {open.has(g.name) && (
-                    <tr className="border-b bg-stone-50"><td colSpan={4} className="py-2 px-2">
-                      <div className="flex flex-wrap gap-1.5">
-                        {g.units.map(u => (
-                          <span key={u.id} title={`${u.status}, condition: ${u.condition}`} className={`font-mono text-xs rounded px-2 py-1 ${chipColor(u.status)}`}>
-                            {u.code}<button className="ml-1.5 text-rose-600 hover:text-rose-800" title="Delete this unit" onClick={() => remove(u)}>✕</button>
-                          </span>))}
-                      </div>
-                    </td></tr>)}
-                </Fragment>))}
-              {groups.length === 0 && <tr><td colSpan={4} className="py-6 text-center text-stone-500">No items match your search.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-stone-500 mt-2">{groups.length} item types shown. Click a row to see every unit code (green = available, blue = borrowed, red = maintenance or missing).</p>
-      </section>
     </div>)
 }

@@ -1,4 +1,35 @@
 @import "tailwindcss";
 @keyframes floaty { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-18px) rotate(8deg); } }
 .floaty { animation: floaty 7s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .floaty { animation: none; } }
+
+html.dark { filter: invert(0.9) hue-rotate(180deg); background: #fff; }
+html.dark img, html.dark video, html.dark canvas { filter: invert(1) hue-rotate(180deg); }
+html.big { font-size: 118%; }
+
+a[href="/"].text-indigo-700 { display: none; }
+
+/* same size for all blue header boxes, with room for the back arrow */
+main div.from-sky-500.to-indigo-600 {
+  width: 26rem; max-width: 100%; min-height: 5rem;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  padding: 0.75rem 1rem 0.75rem 3.5rem; border-radius: 0.75rem;
+}
+main div.from-sky-500.to-indigo-600 h1 { font-size: 1.125rem; line-height: 1.5rem; }
+main div.from-sky-500.to-indigo-600 p { font-size: 0.75rem; line-height: 1rem; }
+
+/* glowing wires, dark mode only */
+html.dark div.min-h-screen > :first-child { animation: wire-glow 3s ease-in-out infinite alternate; }
+@keyframes wire-glow {
+  from { filter: saturate(2) drop-shadow(0 0 2px #0e7490); }
+  to   { filter: saturate(4) brightness(0.8) drop-shadow(0 0 4px #0e7490) drop-shadow(0 0 10px #0891b2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floaty { animation: none; }
+  html.dark div.min-h-screen > :first-child { animation: none; filter: saturate(3) drop-shadow(0 0 4px #0e7490); }
+}
+
+/* Requests and Returns header boxes */
+main .split-header div.from-sky-500.to-indigo-600 { width: 100%; }
+main .split-header div.from-sky-500.to-indigo-600:not(:first-child) { padding-left: 1rem; }
+main .split-body div.from-sky-500.to-indigo-600 { display: none; }
