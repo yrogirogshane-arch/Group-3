@@ -6,11 +6,7 @@ type AuthState = { profile: Profile | null; loading: boolean; missing: boolean; 
 const Ctx = createContext<AuthState>({ profile: null, loading: true, missing: false, loadError: '' })
 export const useAuth = () => useContext(Ctx)
 
-<<<<<<< HEAD
 
-=======
-// The Login page sets signingUp = true while registering, so a new account is not auto-logged-in.
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
 export const authGate = { signingUp: false }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -35,12 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe()
   }, [])
 
-<<<<<<< HEAD
  
-=======
-  // While a student is waiting for approval, check again every 4 seconds.
-  // When the admin approves, the student side opens by itself.
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
   const waiting = !!profile && profile.role === 'student' && !profile.approved
   useEffect(() => {
     if (!waiting || !profile) return

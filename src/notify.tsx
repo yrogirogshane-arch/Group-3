@@ -69,15 +69,9 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     loadNotes(); loadPending()
     let ch = supabase.channel('notify-' + Math.random().toString(36).slice(2))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => { loadNotes() })
-<<<<<<< HEAD
     if (staff) ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => { setTimeout(loadPending, 500) })
     ch.subscribe()
     const timer = setInterval(() => { loadNotes(); loadPending() }, 3000)
-=======
-    if (staff) ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => { setTimeout(loadPending, 2500) })
-    ch.subscribe()
-    const timer = setInterval(() => { loadNotes(); loadPending() }, 8000)
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
     return () => { supabase.removeChannel(ch); clearInterval(timer) }
   }, [uid, staff])
 

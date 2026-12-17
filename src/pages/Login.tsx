@@ -9,7 +9,6 @@ type Role = 'student' | 'admin'
 const chips = ['💻 Computers', '🔌 Electronics', '🔬 Lab tools', '📽️ Projectors']
 const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' }
 
-<<<<<<< HEAD
 // Dropdown choices: edit these to match your school
 const programs = [
   'BS Information Technology',
@@ -24,8 +23,6 @@ const programs = [
 const yearSections = [1, 2, 3, 4].flatMap(y => ['A', 'B', 'C', 'D'].map(s => `${y}-${s}`))
 const shifts = ['Day', 'Night']
 
-=======
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
 const theme = {
   student: {
     title: 'text-teal-900',
@@ -61,7 +58,6 @@ const friendly = (m: string) => {
 
 const emptyForm = {
   email: '', password: '', full_name: '', contact: '',
-<<<<<<< HEAD
   student_id: '', program: '', year_section: '', shift: '',
   employee_id: '', department: '', access_code: '',
 }
@@ -86,12 +82,6 @@ function PasswordStrength({ value }: { value: string }) {
   )
 }
 
-=======
-  student_id: '', program: '', year_section: '',
-  employee_id: '', department: '', access_code: '',
-}
-
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
 function AccessCodeInput({ className, value, onChange }: { className: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
   const [show, setShow] = useState(false)
   return (
@@ -127,11 +117,7 @@ export default function Login() {
   const inp = (bad?: string) =>
     `w-full border rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 ${bad ? 'border-red-500' : 'border-stone-300'} ${t.ring}`
 
-<<<<<<< HEAD
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-=======
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
     setF({ ...f, [k]: e.target.value })
     if (errors[k]) setErrors({ ...errors, [k]: '' })
   }
@@ -151,20 +137,12 @@ export default function Login() {
       if (!f.contact.trim()) e.contact = 'Please enter your contact number.'
       if (role === 'student') {
         if (!f.student_id.trim()) e.student_id = 'Please enter your student ID.'
-<<<<<<< HEAD
         if (!f.program) e.program = 'Please select your program.'
         if (!f.year_section) e.year_section = 'Please select your year and section.'
         if (!f.shift) e.shift = 'Please select day or night.'
       } else {
         if (!f.employee_id.trim()) e.employee_id = 'Please enter your employee ID.'
         if (!f.department) e.department = 'Please select your department or office.'
-=======
-        if (!f.program.trim()) e.program = 'Please enter your program.'
-        if (!f.year_section.trim()) e.year_section = 'Please enter your year and section.'
-      } else {
-        if (!f.employee_id.trim()) e.employee_id = 'Please enter your employee ID.'
-        if (!f.department.trim()) e.department = 'Please enter your department or office.'
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
         if (!f.access_code.trim()) e.access_code = 'Please enter the admin access code.'
       }
     }
@@ -189,11 +167,7 @@ export default function Login() {
           }
         }
         const meta = role === 'student'
-<<<<<<< HEAD
           ? { full_name: f.full_name, student_id: f.student_id, program: f.program, year_section: `${f.year_section} (${f.shift})`, contact: f.contact }
-=======
-          ? { full_name: f.full_name, student_id: f.student_id, program: f.program, year_section: f.year_section, contact: f.contact }
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
           : { full_name: f.full_name, student_id: f.employee_id, program: f.department, year_section: '', contact: f.contact }
 
         authGate.signingUp = true
@@ -240,7 +214,6 @@ export default function Login() {
 
   const Err = ({ k }: { k: string }) => errors[k] ? <p className="text-xs text-red-600 -mt-1">{errors[k]}</p> : null
 
-<<<<<<< HEAD
   const dropdown = (k: 'program' | 'year_section' | 'shift' | 'department', label: string, options: string[]) => (
     <>
       <select className={`${inp(errors[k])} bg-white ${f[k] ? '' : 'text-stone-500'}`} aria-label={label} value={f[k]} onChange={set(k)}>
@@ -251,8 +224,6 @@ export default function Login() {
     </>
   )
 
-=======
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
   const submitLabel = busy
     ? 'Please wait…'
     : register
@@ -300,14 +271,9 @@ export default function Login() {
           {register && role === 'student' && <>
             <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
             <input className={inp(errors.student_id)} placeholder="Student ID" value={f.student_id} onChange={set('student_id')} /><Err k="student_id" />
-<<<<<<< HEAD
             {dropdown('program', 'Program', programs)}
             {dropdown('year_section', 'Year and section', yearSections)}
             {dropdown('shift', 'Day or night section', shifts)}
-=======
-            <input className={inp(errors.program)} placeholder="Program" value={f.program} onChange={set('program')} /><Err k="program" />
-            <input className={inp(errors.year_section)} placeholder="Year and section" value={f.year_section} onChange={set('year_section')} /><Err k="year_section" />
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
             <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
           </>}
 
@@ -317,20 +283,13 @@ export default function Login() {
             </p>
             <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
             <input className={inp(errors.employee_id)} placeholder="Employee ID" value={f.employee_id} onChange={set('employee_id')} /><Err k="employee_id" />
-<<<<<<< HEAD
             {dropdown('department', 'Department / Office', programs)}
-=======
-            <input className={inp(errors.department)} placeholder="Department / Office" value={f.department} onChange={set('department')} /><Err k="department" />
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
             <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
           </>}
 
           <input className={inp(errors.email)} type="email" placeholder="Email" value={f.email} onChange={set('email')} /><Err k="email" />
           <PasswordInput className={inp(errors.password)} value={f.password} onChange={set('password')} /><Err k="password" />
-<<<<<<< HEAD
           {register && <PasswordStrength value={f.password} />}
-=======
->>>>>>> d14dc3a1411ecd8e43a0854c9c4ffeeafec701ba
 
           {register && role === 'admin' && <>
             <AccessCodeInput className={inp(errors.access_code)} value={f.access_code} onChange={set('access_code')} /><Err k="access_code" />

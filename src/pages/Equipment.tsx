@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useLive } from '../live'
 import { useCart } from '../cart'
 import { useAuth } from '../auth'
 import { Category, Equipment, minutesLabel } from '../types'
+import { canon, programKeys } from '../monitor'
 
-const field = 'w-full border border-stone-300 rounded-xl px-3 py-2.5 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400'
+const field = 'w-64 max-w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400'
 
 export default function EquipmentPage() {
   const { cart, add } = useCart()
@@ -14,7 +14,6 @@ export default function EquipmentPage() {
   const myProg = profile?.program ?? ''
   const [items, setItems] = useState<Equipment[]>([])
   const [cats, setCats] = useState<Category[]>([])
-  const [q, setQ] = useState('')
   const [cat, setCat] = useState('All')
 
   const load = async () => {
@@ -25,38 +24,33 @@ export default function EquipmentPage() {
   useLive(load, ['equipment'])
 
   const groups = useMemo(() => {
-    const m = new Map<string, { name: string; cat: string; programs: string; minutes: number; total: number; free: Equipment[] }>()
+    const m = new Map<string, { name: string; cat: string; programs: string; minutes: number; free: Equipment[] }>()
     for (const i of items) {
+      if (i.status !== 'available') continue
       const progs: string = (i as any).programs ?? 'All programs'
-      if (!(progs.includes('All') || (myProg && progs.includes(myProg)))) continue
+      const keys = programKeys(progs)
+      if (!(keys.includes('ALL') || (myProg && keys.includes(canon(myProg))))) continue
       const c = i.categories?.name ?? 'Others'
       if (cat !== 'All' && c !== cat) continue
-      if (q && !i.name.toLowerCase().includes(q.toLowerCase())) continue
       const key = `${i.name}|${progs}`
-      const g = m.get(key) ?? { name: i.name, cat: c, programs: progs, minutes: cats.find(x => x.id === i.category_id)?.borrow_minutes ?? 60, total: 0, free: [] }
-      g.total++; if (i.status === 'available') g.free.push(i)
+      const g = m.get(key) ?? { name: i.name, cat: c, programs: progs, minutes: cats.find(x => x.id === i.category_id)?.borrow_minutes ?? 60, free: [] }
+      g.free.push(i)
       m.set(key, g)
     }
     return [...m.entries()].map(([key, g]) => ({ key, ...g })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [items, cats, q, cat, myProg])
+  }, [items, cats, cat, myProg])
 
   const inCart = (id: number) => cart.some(c => c.id === id)
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white p-5 flex flex-wrap items-center justify-between gap-2 shadow">
-        <div>
-          <h1 className="text-2xl font-extrabold">Browse equipment</h1>
-          {myProg && <p className="text-sm text-white/90">Showing items for all students and for {myProg}</p>}
-        </div>
-        <Link to="/" className="bg-white text-indigo-700 rounded-full px-4 py-1.5 text-sm font-medium">← Back to Home</Link>
+      <div className="rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white p-5 shadow">
+        <h1 className="text-2xl font-extrabold">Browse equipment</h1>
+        {myProg && <p className="text-sm text-white/90">Showing items for all students and for {myProg}</p>}
       </div>
-      <div className="grid sm:grid-cols-2 gap-2">
-        <input className={field} placeholder="Search equipment…" value={q} onChange={e => setQ(e.target.value)} />
-        <select className={field} value={cat} onChange={e => setCat(e.target.value)}>
-          {['All', ...cats.map(c => c.name)].map(c => <option key={c}>{c}</option>)}
-        </select>
-      </div>
+      <select className={field} value={cat} onChange={e => setCat(e.target.value)}>
+        {['All', ...cats.map(c => c.name)].map(c => <option key={c}>{c}</option>)}
+      </select>
       <ul className="grid gap-3 sm:grid-cols-2">
         {groups.map(g => {
           const next = g.free.find(u => !inCart(u.id))
@@ -65,9 +59,7 @@ export default function EquipmentPage() {
             <li key={g.key} className="bg-white/95 border border-stone-200 rounded-2xl shadow p-4 flex flex-col gap-2">
               <div className="flex items-start gap-2">
                 <p className="font-semibold text-teal-900 mr-auto">{g.name}</p>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${g.free.length ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                  {g.free.length ? `${g.free.length} available` : 'None available'}
-                </span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap bg-emerald-100 text-emerald-700">{g.free.length} available</span>
               </div>
               <p className="text-xs text-stone-500">{g.cat} · keep for {minutesLabel(g.minutes)}</p>
               <span className={`self-start rounded-full px-2 py-0.5 text-xs font-semibold ${g.programs.includes('All') ? 'bg-sky-100 text-sky-800' : 'bg-violet-100 text-violet-800'}`}>
@@ -75,14 +67,14 @@ export default function EquipmentPage() {
               </span>
               <button
                 disabled={!next}
-                className="mt-1 w-full bg-amber-300 hover:bg-amber-400 disabled:bg-stone-300 disabled:text-stone-500 text-teal-900 rounded-xl py-2.5 font-semibold"
-                onClick={() => next && add({ id: next.id, name: next.name, code: (next as any).code ?? '' })}>
-                {!g.free.length ? 'Not available now' : !next ? 'All added to cart' : '🛒 Add to cart'}
+                className="mt-1 self-start bg-amber-300 hover:bg-amber-400 disabled:bg-stone-300 disabled:text-stone-500 text-teal-900 rounded-lg px-4 py-2 text-sm font-semibold"
+                onClick={() => next && add({ id: next.id, name: next.name, code: '' })}>
+                {!next ? 'All added to cart' : '🛒 Add to cart'}
               </button>
               {mine > 0 && <p className="text-xs text-teal-800">{mine} in your cart</p>}
             </li>)
         })}
       </ul>
-      {groups.length === 0 && <p className="text-stone-500 text-sm">No equipment matches your search.</p>}
+      {groups.length === 0 && <p className="text-stone-500 text-sm">No available equipment in this category.</p>}
     </div>)
 }
