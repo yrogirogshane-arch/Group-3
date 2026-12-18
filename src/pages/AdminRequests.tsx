@@ -3,16 +3,16 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth'
 import { useLive } from '../live'
 import { fmtDue, isLate } from '../types'
-import { inScope, isReturnReq, lateBy, notifyStudent, sendOverdueNotice } from '../monitor'
+import { inScope, isReturnReq, lateBy, sendOverdueNotice } from '../monitor'
 
 type Req = {
   id: number; status: string; due_date: string; due_at: string | null
   date_requested: string; date_borrowed?: string | null; date_returned?: string | null
   borrower_id: string; equipment_id: number
-  equipment?: { id: number; name: string; code: string; programs?: string | null; category_id?: number | null } | null
+  equipment?: { id: number; name: string; code: string; programs?: string | null; category_id?: number | null; status?: string | null } | null
   profiles?: { full_name: string; program?: string | null; student_id?: string | null; year_section?: string | null; contact?: string | null } | null
 }
-type Cat = { id: number; borrow_minutes?: number | null }
+type Cat = { id: number; borrow_minutes?: number | null; borrow_seconds?: number | null }
 
 const when = (iso?: string | null) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'
 const dueText = (r: Req) => (r.due_at || r.due_date) ? fmtDue(r.due_at, r.due_date) : '—'
@@ -34,9 +34,9 @@ export default function AdminRequests() {
   const load = async () => {
     const [r, c] = await Promise.all([
       supabase.from('borrow_requests')
-        .select('*, equipment(id,name,code,programs,category_id), profiles(full_name,program,student_id,year_section,contact)')
+        .select('*, equipment(id,name,code,programs,category_id,status), profiles(full_name,program,student_id,year_section,contact)')
         .order('date_requested', { ascending: false }),
-      supabase.from('categories').select('id,borrow_minutes'),
+      supabase.from('categories').select('id,borrow_minutes,borrow_seconds'),
     ])
     if (r.error) setErr(r.error.message); else { setErr(''); setReqs((r.data ?? []) as unknown as Req[]) }
     if (!c.error) setCats((c.data ?? []) as Cat[])
@@ -54,6 +54,8 @@ export default function AdminRequests() {
   const late = (r: Req) => isLate(r.status, r.due_at, r.due_date)
   void tick
 
+  // Notices to the student are sent by the database trigger (trg_notify_requests),
+  // so this function only updates the data.
   const run = async (r: Req, kind: Kind) => {
     setBusy(r.id); setNotice(null)
     const name = r.equipment?.name ?? 'your item'
@@ -62,27 +64,26 @@ export default function AdminRequests() {
     let ok = ''
     if (kind === 'approve') {
       error = (await supabase.from('borrow_requests').update({ status: 'approved' }).eq('id', r.id)).error?.message ?? null
-      if (!error) { await notifyStudent(r.borrower_id, 'Request approved ✅', `${name} was approved. Go to the equipment room to get it.`); ok = `Approved ${name} for ${who}.` }
+      if (!error) ok = `Approved ${name} for ${who}.`
     } else if (kind === 'decline') {
       error = (await supabase.from('borrow_requests').update({ status: 'rejected' }).eq('id', r.id)).error?.message ?? null
-      if (!error) { await notifyStudent(r.borrower_id, 'Request declined', `Your request for ${name} was declined.`); ok = `Declined ${name} for ${who}.` }
+      if (!error) ok = `Declined ${name} for ${who}.`
     } else if (kind === 'release') {
-      const mins = cats.find(c => c.id === r.equipment?.category_id)?.borrow_minutes ?? 60
-      const now = new Date(); const due = new Date(now.getTime() + mins * 60000)
+      const cat = cats.find(c => c.id === r.equipment?.category_id)
+      const secs = cat?.borrow_seconds ?? (cat?.borrow_minutes ?? 60) * 60
+      const now = new Date(); const due = new Date(now.getTime() + secs * 1000)
       const dueDate = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`
       error = (await supabase.from('borrow_requests').update({
         status: 'borrowed', date_borrowed: now.toISOString(), due_at: due.toISOString(), due_date: dueDate,
       }).eq('id', r.id)).error?.message ?? null
       if (!error) {
         await supabase.from('equipment').update({ status: 'borrowed' }).eq('id', r.equipment_id)
-        await notifyStudent(r.borrower_id, 'Item released 📦', `${name} is now with you. Please return it by ${when(due.toISOString())}.`)
         ok = `Released ${name} to ${who}.`
       }
     } else {
       error = (await supabase.from('borrow_requests').update({ status: 'returned', date_returned: new Date().toISOString() }).eq('id', r.id)).error?.message ?? null
       if (!error) {
         await supabase.from('equipment').update({ status: 'available' }).eq('id', r.equipment_id)
-        await notifyStudent(r.borrower_id, 'Return confirmed ✅', `The admin confirmed that ${name} was returned. Thank you!`)
         ok = `${name} marked as returned by ${who}.`
       }
     }
@@ -96,6 +97,31 @@ export default function AdminRequests() {
     const { error } = await sendOverdueNotice(r.borrower_id, r.equipment?.name ?? 'Your item', r.equipment?.code ?? '')
     setBusy(null)
     setNotice(error ? { ok: false, text: error.message } : { ok: true, text: `Overdue notice sent to ${r.profiles?.full_name ?? 'the student'}.` })
+  }
+
+  // Marks the item as missing (first time only) and sends the student ONE notice.
+  // Pressing it again just re-sends the notice. "Item returned" later puts the item back as available.
+  const reportMissing = async (r: Req) => {
+    const already = r.equipment?.status === 'missing'
+    const name = r.equipment?.name ?? 'The item'
+    const who = r.profiles?.full_name ?? 'the student'
+    if (!already && !confirm(`Mark ${name} as missing and notify ${who}?`)) return
+    setBusy(r.id); setNotice(null)
+    let error: string | null = null
+    if (!already) {
+      error = (await supabase.from('equipment').update({ status: 'missing' }).eq('id', r.equipment_id)).error?.message ?? null
+    }
+    if (!error) {
+      error = (await supabase.from('notifications').insert({
+        user_id: r.borrower_id,
+        title: 'Item missing: please see the admin',
+        body: `${name}${r.equipment?.code ? ` (${r.equipment.code})` : ''} that you borrowed is marked as missing and was not returned. Please return it or see the admin right away.`,
+        link: '/requests',
+      })).error?.message ?? null
+    }
+    setBusy(null)
+    setNotice(error ? { ok: false, text: error } : { ok: true, text: `${name} marked as missing. Notice sent to ${who}.` })
+    load()
   }
 
   const Who = ({ r }: { r: Req }) => (
@@ -148,12 +174,18 @@ export default function AdminRequests() {
         `Requested ${when(r.date_requested)}`,
         <button disabled={busy === r.id} onClick={() => run(r, 'release')} className={`${btn} bg-amber-400 hover:bg-amber-500 text-teal-900`}>📦 Release item (starts the timer)</button>))}
 
-      {section('Borrowed now', out, r => row(r, late(r) ? `Late by ${lateBy(r.due_at, r.due_date)}` : 'Borrowed', late(r) ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-800',
-        `Borrowed ${when(r.date_borrowed)} · due ${dueText(r)}`,
-        <>
-          <button disabled={busy === r.id} onClick={() => run(r, 'returned')} className={`${btn} bg-emerald-600 hover:bg-emerald-700 text-white`}>✅ Item returned</button>
-          {late(r) && <button disabled={busy === r.id} onClick={() => remind(r)} className={`${btn} bg-amber-400 hover:bg-amber-500 text-teal-900`}>🔔 Send overdue notice</button>}
-        </>))}
+      {section('Borrowed now', out, r => {
+        const missing = r.equipment?.status === 'missing'
+        return row(r,
+          missing ? 'MISSING' : late(r) ? `Late by ${lateBy(r.due_at, r.due_date)}` : 'Borrowed',
+          missing ? 'bg-rose-600 text-white' : late(r) ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-800',
+          `Borrowed ${when(r.date_borrowed)} · due ${dueText(r)}${missing ? ' · marked as missing' : ''}`,
+          <>
+            <button disabled={busy === r.id} onClick={() => run(r, 'returned')} className={`${btn} bg-emerald-600 hover:bg-emerald-700 text-white`}>{missing ? '✅ Found & returned' : '✅ Item returned'}</button>
+            {late(r) && !missing && <button disabled={busy === r.id} onClick={() => remind(r)} className={`${btn} bg-amber-400 hover:bg-amber-500 text-teal-900`}>🔔 Send overdue notice</button>}
+            <button disabled={busy === r.id} onClick={() => reportMissing(r)} className={`${btn} bg-rose-600 hover:bg-rose-700 text-white`}>{missing ? '🔔 Resend missing notice' : '⚠️ Item missing: notify student'}</button>
+          </>)
+      })}
 
       <section className="space-y-2">
         <h2 className="font-bold text-teal-900">History ({history.length})</h2>

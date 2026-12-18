@@ -65,6 +65,3 @@ create policy "requests staff update" on borrow_requests for update using (is_st
 create policy "incidents staff" on incident_reports for all using (is_staff()) with check (is_staff());
 
 insert into categories (name) values ('Laboratory Tools'),('Computers & Peripherals'),('Projectors & AV'),('Electronics Kits'),('Others');
-
--- After registering your own account, make yourself admin:
--- update profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');

@@ -9,12 +9,9 @@ type Role = 'student' | 'admin'
 const chips = ['💻 Computers', '🔌 Electronics', '🔬 Lab tools', '📽️ Projectors']
 const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' }
 
-// Dropdown choices: edit these to match your school
 const programs = [
   'BS Information Technology',
   'BS Mechatronics',
-  'BS Computer Engineering',
-  'BS Electrical Engineering',
   'BIT - Computer Technology',
   'BIT - Drafting Technology',
   'BIT - Electrical Technology',
@@ -49,7 +46,7 @@ const theme = {
 const friendly = (m: string) => {
   const t = m.toLowerCase()
   if (t.includes('invalid login')) return 'Wrong email or password. Please check and try again.'
-  if (t.includes('not confirmed')) return 'Your email is not confirmed yet. Ask your admin to confirm your account.'
+  if (t.includes('not confirmed')) return 'Your email is not confirmed yet. Please contact your instructor.'
   if (t.includes('already registered')) return 'This email is already registered. Please log in instead.'
   if (t.includes('rate limit') || t.includes('too many')) return 'Too many attempts. Please wait a minute and try again.'
   if (t.includes('failed to fetch') || t.includes('network')) return 'Cannot reach the server. Check your internet connection.'
@@ -59,7 +56,6 @@ const friendly = (m: string) => {
 const emptyForm = {
   email: '', password: '', full_name: '', contact: '',
   student_id: '', program: '', year_section: '', shift: '',
-  employee_id: '', department: '', access_code: '',
 }
 
 function PasswordStrength({ value }: { value: string }) {
@@ -78,28 +74,6 @@ function PasswordStrength({ value }: { value: string }) {
       </div>
       <p className={`text-xs mt-1 ${text}`}>Password strength: <b>{label}</b></p>
       {level < 3 && <p className="text-xs text-stone-500">Use 8 or more characters with uppercase, lowercase, numbers and symbols.</p>}
-    </div>
-  )
-}
-
-function AccessCodeInput({ className, value, onChange }: { className: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
-  const [show, setShow] = useState(false)
-  return (
-    <div className="relative">
-      <input className={className + ' pr-11'} type={show ? 'text' : 'password'} placeholder="Admin access code" value={value} onChange={onChange} autoComplete="off" />
-      <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide access code' : 'Show access code'} className="absolute inset-y-0 right-3 flex items-center text-stone-500 hover:text-indigo-700">
-        {show ? (
-          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M17.94 17.94A10.5 10.5 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" />
-            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-          </svg>
-        ) : (
-          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        )}
-      </button>
     </div>
   )
 }
@@ -123,7 +97,8 @@ export default function Login() {
   }
 
   const pickRole = (r: Role) => { setRole(r); setMsg(null); setErrors({}) }
-  const toggleRegister = () => { setRegister(!register); setMsg(null); setErrors({}) }
+  // Sign-up is for students only. The admin account is created by the system owner.
+  const toggleRegister = () => { setRole('student'); setRegister(!register); setMsg(null); setErrors({}) }
 
   const validate = () => {
     const e: Record<string, string> = {}
@@ -135,16 +110,10 @@ export default function Login() {
     if (register) {
       if (!f.full_name.trim()) e.full_name = 'Please enter your full name.'
       if (!f.contact.trim()) e.contact = 'Please enter your contact number.'
-      if (role === 'student') {
-        if (!f.student_id.trim()) e.student_id = 'Please enter your student ID.'
-        if (!f.program) e.program = 'Please select your program.'
-        if (!f.year_section) e.year_section = 'Please select your year and section.'
-        if (!f.shift) e.shift = 'Please select day or night.'
-      } else {
-        if (!f.employee_id.trim()) e.employee_id = 'Please enter your employee ID.'
-        if (!f.department) e.department = 'Please select your department or office.'
-        if (!f.access_code.trim()) e.access_code = 'Please enter the admin access code.'
-      }
+      if (!f.student_id.trim()) e.student_id = 'Please enter your student ID.'
+      if (!f.program) e.program = 'Please select your program.'
+      if (!f.year_section) e.year_section = 'Please select your year and section.'
+      if (!f.shift) e.shift = 'Please select day or night.'
     }
     return e
   }
@@ -156,43 +125,20 @@ export default function Login() {
     setBusy(true)
     try {
       if (register) {
-        const code = f.access_code.trim()
-        if (role === 'admin') {
-          const { data: ok, error: ce } = await supabase.rpc('admin_code_ok', { p_code: code })
-          if (ce) { setMsg({ text: friendly(ce.message), ok: false }); return }
-          if (!ok) {
-            setErrors({ access_code: 'Wrong access code.' })
-            setMsg({ text: 'Wrong admin access code. Ask the system owner for the correct code.', ok: false })
-            return
-          }
+        const meta = {
+          full_name: f.full_name.trim(),
+          student_id: f.student_id.trim(),
+          program: f.program,
+          year_section: `${f.year_section} (${f.shift})`,
+          contact: f.contact.trim(),
         }
-        const meta = role === 'student'
-          ? { full_name: f.full_name, student_id: f.student_id, program: f.program, year_section: `${f.year_section} (${f.shift})`, contact: f.contact }
-          : { full_name: f.full_name, student_id: f.employee_id, program: f.department, year_section: '', contact: f.contact }
-
         authGate.signingUp = true
-        const { data, error } = await supabase.auth.signUp({ email: f.email.trim(), password: f.password, options: { data: meta } })
+        const { error } = await supabase.auth.signUp({ email: f.email.trim(), password: f.password, options: { data: meta } })
         if (error) { setMsg({ text: friendly(error.message), ok: false }); return }
-
-        let claimed = true
-        if (role === 'admin') {
-          claimed = false
-          if (data.session) {
-            const r = await supabase.rpc('claim_admin', { p_code: code })
-            claimed = r.data === true
-          }
-        }
         await supabase.auth.signOut()
-
-        setF({ ...f, password: '', access_code: '' })
+        setF({ ...f, password: '' })
         setRegister(false)
-        if (role === 'admin' && !claimed) {
-          setMsg({ text: 'Account created, but the admin role could not be set. Please contact the system owner.', ok: false })
-        } else if (role === 'admin') {
-          setMsg({ text: 'Admin account created! You can now log in as admin.', ok: true })
-        } else {
-          setMsg({ text: 'Account created! You can log in now, but the admin must approve your account before you can borrow.', ok: true })
-        }
+        setMsg({ text: 'Account created! You can log in now.', ok: true })
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: f.email.trim(), password: f.password })
         if (error) { setMsg({ text: friendly(error.message), ok: false }); return }
@@ -200,10 +146,10 @@ export default function Login() {
         const isAdmin = p?.role === 'admin' || p?.role === 'staff'
         if (role === 'admin' && !isAdmin) {
           await supabase.auth.signOut()
-          setMsg({ text: 'This is not an admin account. Please use Log in as student.', ok: false })
+          setMsg({ text: 'This is not the admin account. Please use Log in as student.', ok: false })
         } else if (role === 'student' && isAdmin) {
           await supabase.auth.signOut()
-          setMsg({ text: 'This is an admin account. Please use Log in as admin.', ok: false })
+          setMsg({ text: 'This is the admin account. Please use Log in as admin.', ok: false })
         }
       }
     } finally {
@@ -214,7 +160,7 @@ export default function Login() {
 
   const Err = ({ k }: { k: string }) => errors[k] ? <p className="text-xs text-red-600 -mt-1">{errors[k]}</p> : null
 
-  const dropdown = (k: 'program' | 'year_section' | 'shift' | 'department', label: string, options: string[]) => (
+  const dropdown = (k: 'program' | 'year_section' | 'shift', label: string, options: string[]) => (
     <>
       <select className={`${inp(errors[k])} bg-white ${f[k] ? '' : 'text-stone-500'}`} aria-label={label} value={f[k]} onChange={set(k)}>
         <option value="" disabled>{label}</option>
@@ -227,7 +173,7 @@ export default function Login() {
   const submitLabel = busy
     ? 'Please wait…'
     : register
-      ? (role === 'student' ? 'Create student account' : 'Create admin account')
+      ? 'Create student account'
       : (role === 'student' ? 'Log in as student' : 'Log in as admin')
 
   return (
@@ -247,28 +193,15 @@ export default function Login() {
         <TechBackground />
         <form noValidate onSubmit={submit} className={`relative z-10 bg-white rounded-2xl shadow-xl border ${t.card} p-6 sm:p-7 w-full max-w-sm space-y-3`}>
           <h2 className={`text-2xl font-bold ${t.title}`}>
-            {register
-              ? (role === 'student' ? 'Create student account' : 'Create admin account')
-              : (role === 'student' ? 'Welcome back!' : 'Admin / Teacher login')}
+            {register ? 'Create student account' : (role === 'student' ? 'Welcome back!' : 'Admin login')}
           </h2>
           <p className="text-sm text-stone-600">
             {register
-              ? (role === 'student' ? 'Fill in your details to start borrowing.' : 'For teachers and staff who manage the equipment.')
-              : (role === 'student' ? 'Log in to borrow equipment.' : 'Log in to manage equipment and approve students.')}
+              ? 'Fill in your details to start borrowing.'
+              : (role === 'student' ? 'Log in to borrow equipment.' : 'Log in to monitor equipment and requests.')}
           </p>
 
-          {register && (
-            <div className="grid grid-cols-2 gap-1 bg-stone-100 rounded-lg p-1">
-              {(['student', 'admin'] as Role[]).map(r => (
-                <button key={r} type="button" onClick={() => pickRole(r)}
-                  className={`rounded-md py-1.5 text-sm font-semibold ${role === r ? `bg-white shadow ${theme[r].title}` : 'text-stone-500'}`}>
-                  {r === 'student' ? '🎓 Student' : '🔑 Admin / Teacher'}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {register && role === 'student' && <>
+          {register && <>
             <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
             <input className={inp(errors.student_id)} placeholder="Student ID" value={f.student_id} onChange={set('student_id')} /><Err k="student_id" />
             {dropdown('program', 'Program', programs)}
@@ -277,23 +210,9 @@ export default function Login() {
             <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
           </>}
 
-          {register && role === 'admin' && <>
-            <p className="text-xs rounded-lg px-3 py-2 bg-indigo-50 text-indigo-800">
-              Admin accounts need an access code from the system owner.
-            </p>
-            <input className={inp(errors.full_name)} placeholder="Full name" value={f.full_name} onChange={set('full_name')} /><Err k="full_name" />
-            <input className={inp(errors.employee_id)} placeholder="Employee ID" value={f.employee_id} onChange={set('employee_id')} /><Err k="employee_id" />
-            {dropdown('department', 'Department / Office', programs)}
-            <input className={inp(errors.contact)} placeholder="Contact number" value={f.contact} onChange={set('contact')} /><Err k="contact" />
-          </>}
-
           <input className={inp(errors.email)} type="email" placeholder="Email" value={f.email} onChange={set('email')} /><Err k="email" />
           <PasswordInput className={inp(errors.password)} value={f.password} onChange={set('password')} /><Err k="password" />
           {register && <PasswordStrength value={f.password} />}
-
-          {register && role === 'admin' && <>
-            <AccessCodeInput className={inp(errors.access_code)} value={f.access_code} onChange={set('access_code')} /><Err k="access_code" />
-          </>}
 
           <button disabled={busy} className={`w-full ${t.btn} disabled:opacity-60 text-white font-semibold rounded-lg py-2.5`}>
             {submitLabel}
@@ -309,12 +228,14 @@ export default function Login() {
           {msg && <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>}
           {!msg && loadError && <p className="text-sm rounded-lg px-3 py-2 bg-red-50 text-red-700">You are signed in, but your profile could not be loaded: {loadError}</p>}
 
-          <div className="border-t border-stone-200 pt-3 text-center text-sm text-stone-600">
-            {register ? 'Already have an account? ' : 'No account yet? '}
-            <button type="button" className={`font-semibold underline ${t.link}`} onClick={toggleRegister}>
-              {register ? 'Log in' : 'Create one'}
-            </button>
-          </div>
+          {(register || role === 'student') && (
+            <div className="border-t border-stone-200 pt-3 text-center text-sm text-stone-600">
+              {register ? 'Already have an account? ' : 'No account yet? '}
+              <button type="button" className={`font-semibold underline ${t.link}`} onClick={toggleRegister}>
+                {register ? 'Log in' : 'Create one'}
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

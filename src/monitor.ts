@@ -8,8 +8,6 @@ export const ALL = 'All programs'
 export const PROGRAM_LIST = [
   { key: 'BSIT', label: 'BS Information Technology', alias: ['bsit', 'bs information technology', 'information technology'] },
   { key: 'BSMX', label: 'BS Mechatronics', alias: ['bsmx', 'bs mechatronics', 'mechatronics'] },
-  { key: 'BSCpE', label: 'BS Computer Engineering', alias: ['bscpe', 'bs computer engineering', 'computer engineering'] },
-  { key: 'BSEE', label: 'BS Electrical Engineering', alias: ['bsee', 'bs electrical engineering', 'electrical engineering'] },
   { key: 'BIT CompTech', label: 'BIT - Computer Technology', alias: ['bit comptech', 'bit - computer technology', 'bit computer technology', 'computer technology'] },
   { key: 'BIT Drafting', label: 'BIT - Drafting Technology', alias: ['bit drafting', 'bit - drafting technology', 'bit drafting technology', 'drafting technology'] },
   { key: 'BIT Electrical', label: 'BIT - Electrical Technology', alias: ['bit electrical', 'bit - electrical technology', 'bit electrical technology', 'electrical technology'] },
@@ -34,7 +32,7 @@ export const programKeys = (programs?: string | null): string[] => {
   return t.split(',').map(x => canon(x)).filter(Boolean)
 }
 
-// Admin sees equipment for ALL students + equipment of THEIR program.
+
 export const inScope = (programs: string | null | undefined, myProg: string) => {
   if (!myProg) return true
   const k = programKeys(programs)
@@ -74,7 +72,7 @@ export const sendItemNotice = (userId: string, itemName: string, status: string)
     ? notifyStudent(userId, 'Missing item', `${itemName} is reported missing. Please see the admin.`)
     : notifyStudent(userId, 'Item is under maintenance', `${itemName} is under maintenance. Please see the admin if you have questions.`)
 
-// Red number on the admin "Requests & returns" tab
+
 export function useStaffActionCount() {
   const { profile } = useAuth()
   const myProg = profile?.program ?? ''

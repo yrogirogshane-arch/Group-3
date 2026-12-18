@@ -30,7 +30,7 @@ const red = 'bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-s
 export default function AdminList() {
   const { kind = 'total' } = useParams()
   const { profile } = useAuth()
-  const myProg = profile?.program ?? ''
+  const myProg = profile?.role === 'admin' ? '' : (profile?.program ?? '')
   const [eq, setEq] = useState<Eq[]>([])
   const [reqs, setReqs] = useState<Req[]>([])
   const [loading, setLoading] = useState(true)

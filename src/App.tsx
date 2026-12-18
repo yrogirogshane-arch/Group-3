@@ -37,14 +37,13 @@ function BackArrow() {
   )
 }
 
-// two header boxes side by side; the original single header is hidden in index.css
+// ONE header box for requests and returns; the original single header is hidden in index.css
 function SplitRequests() {
   const box = 'rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow'
   return (
     <div className="space-y-4">
-      <div className="split-header grid grid-cols-2 gap-3">
-        <div className={box}><h1 className="font-extrabold">Requests</h1><p>Approve or reject requests.</p></div>
-        <div className={box}><h1 className="font-extrabold">Returns</h1><p>Confirm returned items.</p></div>
+      <div className="split-header grid grid-cols-1 gap-3">
+        <div className={box}><h1 className="font-extrabold">Requests &amp; returns</h1><p>Approve or reject requests and confirm returned items.</p></div>
       </div>
       <div className="split-body"><AdminRequests /></div>
     </div>)
@@ -120,14 +119,5 @@ export default function App() {
   const { profile, loading } = useAuth()
   if (loading) return <p className="p-8">Loading…</p>
   if (!profile) return <Routes><Route path="*" element={<Login />} /></Routes>
-  if (profile.role === 'student' && !profile.approved) return (
-    <div className="min-h-screen flex items-center justify-center p-6 text-center bg-gradient-to-br from-amber-50 to-cyan-100">
-      <div className="bg-white rounded-2xl shadow-xl p-8 max-w-sm space-y-3">
-        <h2 className="text-xl font-bold text-teal-900">Waiting for admin approval</h2>
-        <p className="text-stone-600 text-sm">Your account was created. The admin must verify you before you can borrow equipment. Please check again later.</p>
-        <p className="text-xs text-stone-500">This page updates by itself once the admin approves you. You don't need to log in again.</p>
-        <button className="bg-rose-500 hover:bg-rose-600 text-white rounded-full px-4 py-2" onClick={() => supabase.auth.signOut()}>Log out</button>
-      </div>
-    </div>)
   return <NotifyProvider><CartProvider><Shell /></CartProvider></NotifyProvider>
 }

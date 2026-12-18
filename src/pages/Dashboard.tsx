@@ -8,11 +8,17 @@ import { canon, programKeys } from '../monitor'
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' }
 
+// Countdown text that shows seconds when the time is short.
 const left = (ms: number) => {
-  const m = Math.max(0, Math.floor(Math.abs(ms) / 60000))
-  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60
-  return d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${mm} min`
+  const t = Math.max(0, Math.floor(Math.abs(ms) / 1000))
+  const d = Math.floor(t / 86400), h = Math.floor((t % 86400) / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`
 }
+
+const tone = (ms: number) =>
+  ms < 0 ? 'bg-gradient-to-r from-rose-600 to-red-500'
+  : ms < 3600000 ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+  : 'bg-gradient-to-r from-emerald-600 to-teal-500'
 
 const STEPS = [
   { icon: '🔍', title: 'Browse', text: 'Find the equipment you need', cls: 'from-sky-400 to-cyan-300' },
@@ -26,6 +32,7 @@ export default function Dashboard() {
   const myProg = profile?.program ?? ''
   const [eq, setEq] = useState<Equipment[]>([])
   const [reqs, setReqs] = useState<BorrowRequest[]>([])
+  const [open, setOpen] = useState(false)
   const [, setTick] = useState(0)
 
   const load = async () => {
@@ -37,7 +44,8 @@ export default function Dashboard() {
     setReqs((r.data as BorrowRequest[]) ?? [])
   }
   useLive(load, ['equipment', 'borrow_requests'])
-  useEffect(() => { const t = setInterval(() => setTick(n => n + 1), 15000); return () => clearInterval(t) }, [])
+  // ticks every second so the countdown is live
+  useEffect(() => { const t = setInterval(() => setTick(n => n + 1), 1000); return () => clearInterval(t) }, [])
 
   const overdue = reqs.filter(isOverdue)
 
@@ -45,9 +53,10 @@ export default function Dashboard() {
     const a = r as any
     return a.due_at ? new Date(a.due_at) : a.due_date ? new Date(a.due_date + 'T23:59:59') : null
   }
-  const next = reqs
+  const borrowedNow = reqs
     .filter(r => r.status === 'borrowed' && dueOf(r))
-    .sort((a, b) => dueOf(a)!.getTime() - dueOf(b)!.getTime())[0]
+    .sort((a, b) => dueOf(a)!.getTime() - dueOf(b)!.getTime())
+  const next = borrowedNow[0]
   const nextMs = next ? dueOf(next)!.getTime() - Date.now() : 0
 
   const forYou = useMemo(() => {
@@ -75,17 +84,49 @@ export default function Dashboard() {
       </section>
 
       {next && (
-        <section className={`rounded-2xl p-4 sm:p-5 shadow flex flex-wrap items-center gap-3 text-white ${nextMs < 0 ? 'bg-gradient-to-r from-rose-600 to-red-500 animate-pulse' : nextMs < 3600000 ? 'bg-gradient-to-r from-amber-500 to-orange-500' : 'bg-gradient-to-r from-emerald-600 to-teal-500'}`}>
-          <span className="text-4xl">{nextMs < 0 ? '⏰' : '⏳'}</span>
-          <div className="mr-auto">
-            <p className="text-xs uppercase tracking-wide opacity-90">{nextMs < 0 ? 'Overdue, return it now' : 'Next return'}</p>
-            <p className="text-lg font-extrabold leading-tight">{next.equipment?.name}</p>
-            <p className="text-xs opacity-90">Due {fmtDue((next as any).due_at, (next as any).due_date)}</p>
+        <section className="space-y-2">
+          {/* Tap the capsule to see every borrowed item and its time left */}
+          <div
+            role="button" tabIndex={0} aria-expanded={open}
+            onClick={() => setOpen(o => !o)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o) } }}
+            className={`cursor-pointer select-none rounded-2xl p-4 sm:p-5 shadow flex flex-wrap items-center gap-3 text-white hover:brightness-110 transition ${tone(nextMs)} ${nextMs < 0 ? 'animate-pulse' : ''}`}>
+            <span className="text-4xl">{nextMs < 0 ? '⏰' : '⏳'}</span>
+            <div className="mr-auto">
+              <p className="text-xs uppercase tracking-wide opacity-90">{nextMs < 0 ? 'Overdue, return it now' : 'Next return'}</p>
+              <p className="text-lg font-extrabold leading-tight">{next.equipment?.name}</p>
+              <p className="text-xs opacity-90">Due {fmtDue((next as any).due_at, (next as any).due_date)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-3xl font-extrabold leading-none">{left(nextMs)}</p>
+              <p className="text-xs opacity-90">{nextMs < 0 ? 'late' : 'left'}</p>
+            </div>
+            <p className="w-full text-xs opacity-90 text-center">
+              {open ? '▲ Hide' : `▼ Tap to see ${borrowedNow.length > 1 ? `all ${borrowedNow.length} borrowed items` : 'the time left'}`}
+            </p>
           </div>
-          <div className="text-right">
-            <p className="text-3xl font-extrabold leading-none">{left(nextMs)}</p>
-            <p className="text-xs opacity-90">{nextMs < 0 ? 'late' : 'left'}</p>
-          </div>
+
+          {open && (
+            <div className="bg-white/95 rounded-2xl shadow border border-stone-200 p-3 space-y-2">
+              <p className="font-bold text-teal-900 text-sm">Time left for your borrowed items</p>
+              <ul className="space-y-2">
+                {borrowedNow.map(r => {
+                  const ms = dueOf(r)!.getTime() - Date.now()
+                  return (
+                    <li key={r.id} className={`rounded-xl text-white px-3 py-2 flex items-center gap-3 ${tone(ms)}`}>
+                      <div className="mr-auto min-w-0">
+                        <p className="font-bold truncate">{r.equipment?.name}</p>
+                        <p className="text-xs opacity-90">Due {fmtDue((r as any).due_at, (r as any).due_date)}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xl font-extrabold leading-none">{left(ms)}</p>
+                        <p className="text-xs opacity-90">{ms < 0 ? 'late' : 'left'}</p>
+                      </div>
+                    </li>)
+                })}
+              </ul>
+              <Link to="/requests" className="block text-center text-sm underline text-teal-800">Go to my requests →</Link>
+            </div>)}
         </section>)}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

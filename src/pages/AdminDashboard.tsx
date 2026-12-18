@@ -17,7 +17,7 @@ type Req = {
 export default function AdminDashboard() {
   const { profile } = useAuth()
   const { pendingStudents } = useNotify()
-  const myProg = profile?.program ?? ''
+  const myProg = profile?.role === 'admin' ? '' : (profile?.program ?? '')
   const [items, setItems] = useState<Item[]>([])
   const [reqs, setReqs] = useState<Req[]>([])
   const [loading, setLoading] = useState(true)

@@ -1,5 +1,5 @@
 export interface Profile { id: string; full_name: string; student_id: string | null; program: string | null; year_section: string | null; role: 'admin' | 'staff' | 'student'; approved: boolean }
-export interface Category { id: number; name: string; borrow_minutes?: number }
+export interface Category { id: number; name: string; borrow_minutes?: number; borrow_seconds?: number | null }
 export interface Equipment { id: number; code: string; name: string; category_id: number | null; condition: string; status: string; categories?: { name: string } | null }
 export interface BorrowRequest {
   id: number; equipment_id: number; borrower_id: string; purpose: string | null; status: string; due_date: string; due_at: string | null
@@ -25,3 +25,13 @@ export const minutesLabel = (m: number) =>
   : m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? '' : 's'}`
   : m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}`
   : `${Math.floor(m / 60)} h ${m % 60} min`
+
+// Label for a borrow time given in SECONDS (10 sec up to 1 week and beyond).
+export const secondsLabel = (s: number) =>
+  s < 60 ? `${s} sec`
+  : s % 604800 === 0 ? `${s / 604800} week${s === 604800 ? '' : 's'}`
+  : s % 86400 === 0 ? `${s / 86400} day${s === 86400 ? '' : 's'}`
+  : s % 3600 === 0 ? `${s / 3600} hour${s === 3600 ? '' : 's'}`
+  : s % 60 === 0 ? `${s / 60} min`
+  : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} sec`
+  : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
